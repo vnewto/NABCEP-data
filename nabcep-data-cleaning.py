@@ -137,7 +137,7 @@ if "ZIP" in df.columns:
 # In[]:
 
 # Export all data to a csv file
-df.to_csv('nabcep_clean_dec2026', index=False)
+df.to_csv('nabcep_clean_dec2026.csv', index=False)
 
 
 # Remove dup people? - depends on what map I'm making, because one person can have multiple license types
