@@ -6,14 +6,40 @@ Created on Mon Dec  7 19:54:27 2026
 """
 
 import pandas as pd
+import numpy as np
+import zipcodes
 
 df = pd.read_csv('../NABCEPData_WebSearchLookupComplete_19November2026.csv')
 
 
 # In[]:
     
-#=============== STATES CLEANUP =============#
+#=============== COUNTRIES CLEANUP =============#
+
+if 'Country' in df.columns:
+    countries_unique_before = df["Country"].unique()
+    print('countries_unique_before: ', countries_unique_before)
     
+    # Standardize country names
+    df["Country"] = df["Country"].replace([
+        'America', 
+        'United States', 
+        'Location: Dublin, OH 43016', 
+        'Location: Milpitas, CA 95035', 
+        'Location: Palm, PA 18070', 
+        'N.A.', 
+        'Usa', 
+        'USE', 
+        'united states'
+        ], 'USA')
+    
+    # Drop rows with countries that aren't USA
+    not_usa = df[df["Country"] != 'USA'].index
+    df = df.drop(not_usa)
+
+  
+#=============== STATES CLEANUP =============#
+
 STATE_CODES = [
     "AK", "AL", "AR", "AZ", "CA", "CO", "CT", "DC", "DE", "FL", "GA",
     "HI", "IA", "ID", "IL", "IN", "KS", "KY", "LA", "MA", "MD",
@@ -50,110 +76,78 @@ ref_date = pd.to_datetime('10/1/26', format="%m/%d/%y")
 expired = df[df["ExpirationDate"] < ref_date].index
 df = df.drop(expired)
 
-
-# In[]:
     
-#=============== CITY CLEANUP =============#
-if "City" in df.columns:
-    df["City"] = (
-        df["City"]
-        .astype("string")
-        .str.strip()
-        .str.upper()
-        )
-    replace_city = {
-        "N, PINELLAS PARK": 'PINELLAS PARK', 
-        'HILDALE,': 'HILDALE', 
-        'O`FALLON': 'OFALLON',
-        '13045 SW 262ND TERR': 'HOMESTEAD',
-        '1875 W 56 ST APT. 403': 'HIALEAH',
-        'APT 1': 'WASHINGTON',
-        '11255 SW 227TH STREET': 'MIAMI',
-        'CARNEGIE / PITTSBURGH': 'CARNEGIE',
-        'RENO, CARSON CITY': 'WASHOE VALLEY',
-        'GAINESVILLE,': 'GAINESVILLE',
-        'ATHENS & MADISON': 'HULL',
-        }
-    df["City"] = df["City"].replace(replace_city)
-    # Standardize all New York names
-    # Check any where both state and city need to be fixed
-    # Any with city then state where state is correct in State column - use regex pattern to fix
-
-# City Quality Check
-import re
-
-col_names = ["State", "City", "FirstName", "MiddleName", "LastName", "Suffix"]
-
-# Allowed: letters, spaces, hyphens, apostrophes, periods (e.g. "Jr.", "O'Brien", "Mary-Jane")
-ALLOWED_PATTERN = re.compile(r"^[A-Za-z\s\-'.]*$")
-
-# Flags specific problem types for easier triage
-DIGIT_PATTERN = re.compile(r"\d")
-REPEATED_PUNCT = re.compile(r"[\-'.]{2,}")          # e.g. "--", "''"
-MULTI_SPACE = re.compile(r"\s{2,}")
-LEADING_TRAILING_SPACE = re.compile(r"^\s|\s$")
-
-def flag_column(df, col):
-    """Return a DataFrame of flagged rows for one column, with a reason."""
-    if col not in df.columns:
-        print(f"Column '{col}' not found in df — skipping.")
-        return pd.DataFrame()
-
-    s = df[col].astype("string")
-    non_null = s.notna()
-
-    reasons = pd.Series([[] for _ in range(len(df))], index=df.index)
-
-    has_digit = non_null & s.str.contains(DIGIT_PATTERN, na=False)
-    has_bad_char = non_null & ~s.str.match(ALLOWED_PATTERN, na=False)
-    has_repeated_punct = non_null & s.str.contains(REPEATED_PUNCT, na=False)
-    has_multi_space = non_null & s.str.contains(MULTI_SPACE, na=False)
-    has_edge_space = non_null & s.str.contains(LEADING_TRAILING_SPACE, na=False)
-
-    for idx in df.index[has_digit]:
-        reasons[idx].append("contains digit")
-    for idx in df.index[has_bad_char]:
-        reasons[idx].append("contains disallowed character")
-    for idx in df.index[has_repeated_punct]:
-        reasons[idx].append("repeated punctuation")
-    for idx in df.index[has_multi_space]:
-        reasons[idx].append("multiple consecutive spaces")
-    for idx in df.index[has_edge_space]:
-        reasons[idx].append("leading/trailing whitespace")
-
-    flagged_mask = reasons.apply(len).gt(0)
-    result = df.loc[flagged_mask, [col]].copy()
-    result["reason"] = reasons[flagged_mask].apply(", ".join)
-    return result
-
-
-# Run across all target columns and print results
-for col in col_names:
-    flagged = flag_column(df, col)
-    print(f"\n--- {col}: {len(flagged)} flagged value(s) ---")
-    if len(flagged):
-        print(flagged.to_string())
-    
-# In[]:    
-# City AND State Cleanup
-# Fix WA to DC when listed as District of Columbia for city
-replace_loc1 = {"WA": "DC", "DISTRICT OF COLUMBIA": "WASHINGTON"} # index??
-replace_loc2 = {"CA": "UT", "DRAPER, UT": "DRAPER"} #1537
-
-
-   
-
 #=============== ZIP CLEANUP =============#
 
+if "ZIP" in df.columns:
+    # Convert zips to strings; preserve leading zeroes
+    df["ZIP"] = df["ZIP"].astype(int).astype(str).str.strip().str.zfill(5)
 
-#=============== Remove Irrelevant Licenses =============#
-
-# Remove dup people? - depends on what map I'm making, because one person can have multiple license types
-
-
+    # Function to check for invalid zips
+    def check_state_zip(row):
+        state = str(row["State"]).strip().upper()
+        zipcode = row["ZIP"][:5]
     
+        try:
+            matches = zipcodes.matching(zipcode)
+    
+            if not matches:
+                return "Invalid ZIP"
+    
+            actual_state = matches[0]["state"]
+    
+            if state != actual_state:
+                return f"Mismatch: ZIP belongs to {actual_state}"
+    
+            return "OK"
+    
+        except (ValueError, TypeError, IndexError):
+            return "Invalid ZIP"
+    df["ZIP_Check"] = df.apply(check_state_zip, axis=1)
+    
+    # Create a separate DataFrame with flagged rows
+    flagged_zips = df[df["ZIP_Check"] != "OK"].copy()
+    
+    #Fix invalid zips; leave mismatched zips alone because no consistent explanations
+    invalid_zips = [
+        {'index': 13, 'zip': '24590'},
+        {'index': 459, 'zip': '08852'},
+        {'index': 808, 'zip': '70471'},
+        {'index': 815, 'zip': '06878'},
+        {'index': 865, 'zip': '21405'},
+        {'index': 1240, 'zip': '24590'},
+        {'index': 1620, 'zip': '60543'},
+        {'index': 2065, 'zip': '33755'},
+        {'index': 2292, 'zip': '40390'},
+        {'index': 2384, 'zip': '23936'},
+        {'index': 3238, 'zip': '95120'},
+        {'index': 3314, 'zip': '11378'},
+        {'index': 3499, 'zip': '60538'},
+        {'index': 4280, 'zip': '18940'},
+        {'index': 4771, 'zip': '94706'},
+        {'index': 6293, 'zip': '94952'},
+        {'index': 6330, 'zip': '21405'},
+        ]
+    for item in invalid_zips:
+        if item['index'] in df.index:
+            df.loc[item['index'], 'ZIP'] = item['zip']
+        else:
+            print(f"Index {item['index']} not found")
+
+
+
 
         
 # In[]:
-            
+    
+# Final clean data checks
+
+# Check any weird country codes:
+countries_unique_after = df["Country"].unique()
+print('countries_unique_after: ', countries_unique_after)
+
+# Double check for invalid zip codes
+df["ZIP_Check_2"] = df.apply(check_state_zip, axis=1)
+flagged_zips_after = df[df["ZIP_Check_2"] != "OK"].copy()
+
 # In[]:
