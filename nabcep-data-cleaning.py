@@ -134,8 +134,13 @@ if "ZIP" in df.columns:
         else:
             print(f"Index {item['index']} not found")
 
+# In[]:
+
+# Export all data to a csv file
+df.to_csv('nabcep_clean_dec2026', index=False)
 
 
+# Remove dup people? - depends on what map I'm making, because one person can have multiple license types
 
         
 # In[]:
