@@ -134,21 +134,7 @@ if "ZIP" in df.columns:
         else:
             print(f"Index {item['index']} not found")
 
-# Add in Lat Long coordinates for zip codes
-
-            
-# ============= FINAL DATA CHECKS ==============#
-
-# Check any weird country codes:
-countries_unique_after = df["Country"].unique()
-print('countries_unique_after: ', countries_unique_after)
-
-# Double check for invalid zip codes
-df["ZIP_Check_2"] = df.apply(check_state_zip, axis=1)
-flagged_zips_after = df[df["ZIP_Check_2"] != "OK"].copy()
-
-# In[]:
-    
+#============= Add in Lat Long coordinates for zip codes ===========#
 # Function for creating new columns with lat/long coordinates
 def create_coordinates(zip):
     result = zipcodes.matching(str(zip).zfill(5))
@@ -166,12 +152,25 @@ def create_coordinates(zip):
 
 # Apply function to each ZIP code
 df[['latitude', 'longitude']] = df['ZIP'].apply(create_coordinates)
+      
+      
+# ============= FINAL DATA CHECKS ==============#
+
+# Check any weird country codes:
+countries_unique_after = df["Country"].unique()
+
+# Double check for invalid zip codes
+df["ZIP_Check_2"] = df.apply(check_state_zip, axis=1)
+flagged_zips_after = df[df["ZIP_Check_2"] != "OK"].copy()
+
+
     
 # In[]:
 
-# Export clean data to a csv file
-#df.to_csv('nabcep_alldata_clean_dec2026.csv', index=False)
-# Remove dup people? - depends on what map I'm making, because one person can have multiple license types
+#============ EXPORT DATA TO CSV FILES ==========#
+
+# All data
+df.to_csv('nabcep_alldata_clean_dec2026.csv', index=False)
 
         
 
